@@ -85,20 +85,8 @@ function configurar() {
   }
   usu.getRange('B:B').setNumberFormat('@');
 
-  var props = PropertiesService.getScriptProperties();
-  if (!props.getProperty('PIN')) props.setProperty('PIN', '1234');
   pastaComprovantes_();
   SpreadsheetApp.getActiveSpreadsheet().toast('Pronto! Coloque o PIN de cada pessoa na aba Usuarios, coluna B.');
-}
-
-/** Versão 2: cada pessoa tem o próprio PIN na aba Usuarios (coluna B). Rode uma vez. */
-function migrarV2() {
-  var usu = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ABA_USU);
-  usu.clear();
-  usu.getRange('B:B').setNumberFormat('@');
-  usu.getRange(1, 1, 3, 2).setValues([['Nome', 'PIN'], ['Erick', ''], ['Alessandra', '']]);
-  usu.getRange(1, 1, 1, 2).setFontWeight('bold');
-  usu.setColumnWidth(1, 160);
 }
 
 function onOpen() {
@@ -146,13 +134,21 @@ function listarUsuarios() {
   return usuarios_().map(function (u) { return u.nome; });
 }
 
-/** Confere nome + PIN. Se a pessoa ainda não tem PIN na planilha, vale o PIN geral (1234). */
+/** Confere nome + PIN no servidor. Sem PIN na planilha = sem acesso.
+ *  Depois de 5 erros seguidos para o mesmo nome, bloqueia por 15 minutos. */
 function checar_(cred) {
   cred = cred || {};
-  var u = usuarios_().filter(function (x) { return x.nome === cred.u; })[0];
-  if (!u) throw new Error('PIN incorreto');
-  var certo = u.pin || PropertiesService.getScriptProperties().getProperty('PIN') || '1234';
-  if (String(cred.p) !== certo) throw new Error('PIN incorreto');
+  var nome = String(cred.u || '').slice(0, 60);
+  var cache = CacheService.getScriptCache();
+  var chave = 'falhas_' + Utilities.base64EncodeWebSafe(nome);
+  var falhas = Number(cache.get(chave) || 0);
+  if (falhas >= 5) throw new Error('Muitas tentativas erradas. Espere 15 minutos.');
+  var u = usuarios_().filter(function (x) { return x.nome === nome; })[0];
+  if (!u || !u.pin || String(cred.p || '') !== u.pin) {
+    cache.put(chave, String(falhas + 1), 900);
+    throw new Error('PIN incorreto');
+  }
+  if (falhas) cache.remove(chave);
   return u.nome;
 }
 
