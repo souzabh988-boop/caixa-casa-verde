@@ -71,6 +71,16 @@
   .kpi.destaque{background:var(--verde);border-color:var(--verde)} .kpi.destaque small{color:#B9D3C4} .kpi.destaque b{color:#fff}
   .barra{height:10px;background:var(--creme);border-radius:99px;overflow:hidden;margin-top:6px}
   .barra span{display:block;height:100%;background:var(--vivo);border-radius:99px}
+  .mini.excluir{background:#fff;color:var(--vermelho);border:2px solid #F0CFC7;padding:6px 10px}
+  .acoes{display:flex;gap:6px;justify-content:flex-end;margin-top:6px}
+  .modal{position:fixed;inset:0;background:rgba(15,76,53,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:10}
+  .modal .caixa{background:#fff;border-radius:24px;padding:22px;max-width:360px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.25)}
+  .modal h3{margin:0 0 6px;color:var(--verde);font-size:20px} .modal h3 i{color:var(--vermelho)}
+  .modal p{margin:0;font-size:14px;color:var(--cinza)}
+  .modal .resumo{background:var(--creme);border-radius:14px;padding:12px;margin:14px 0 4px;font-size:14px}
+  .modal .resumo b{display:block;color:var(--verde)}
+  .modal .btn{margin-top:10px;padding:13px;font-size:16px}
+  .modal .btn.perigo{background:var(--vermelho)}
   .vazio{color:var(--cinza);text-align:center;padding:20px;font-size:14px}
   .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--verde);color:#fff;padding:12px 20px;border-radius:999px;font-weight:600;font-size:14px;z-index:9;display:none;box-shadow:0 6px 20px rgba(0,0,0,.2)}
   .toast.erro{background:var(--vermelho)}
@@ -172,6 +182,13 @@
   <button data-t="painel"><span class="ic">📊</span>Painel</button>
 </nav>
 <div class="toast" id="toast"></div>
+<div class="modal" id="mdExcluir"><div class="caixa">
+  <h3>Excluir <i>lançamento?</i></h3>
+  <p>Ele será apagado da planilha. Não dá para desfazer.</p>
+  <div class="resumo" id="mdResumo"></div>
+  <button class="btn perigo" id="mdSim">Sim, excluir</button>
+  <button class="btn sec" id="mdNao">Cancelar</button>
+</div></div>
 
 <script>
 var S = { cred:null, user:'', cats:[], hoje:'', tipo:'Saída', unid:'Loja', status:'Pago', foto:null };
@@ -268,8 +285,27 @@ function itemHTML(l, comBaixa){
   return '<div class="item"><div class="info"><div class="t">'+esc(l.descricao||l.categoria)+'</div>'+
     '<div class="s">'+esc(l.unidade)+' · '+esc(l.categoria)+' · '+esc(l.usuario)+foto+'</div>'+pill+'</div>'+
     '<div style="text-align:right"><div class="v '+(l.tipo==='Entrada'?'entrada':'saida')+'">'+(l.tipo==='Entrada'?'+ ':'− ')+brl(l.valor)+'</div>'+
-    (comBaixa?'<button class="mini" data-baixa="'+esc(l.id)+'" style="margin-top:6px">'+(l.tipo==='Entrada'?'Recebi':'Paguei')+'</button>':'')+'</div></div>';
+    '<div class="acoes"><button class="mini excluir" data-excluir="'+esc(l.id)+'" aria-label="Excluir">🗑 Excluir</button>'+
+    (comBaixa?'<button class="mini" data-baixa="'+esc(l.id)+'">'+(l.tipo==='Entrada'?'Recebi':'Paguei')+'</button>':'')+'</div></div></div>';
 }
+/* ---------- Excluir (com confirmação) ---------- */
+S.itens = {};
+function guardar(ls){ ls.forEach(function(l){ S.itens[l.id]=l; }); return ls; }
+function pedirExclusao(id, recarregar){
+  var l = S.itens[id]; if(!l) return;
+  $('mdResumo').innerHTML = '<b>'+esc(l.descricao||l.categoria)+'</b>'+esc(l.unidade)+' · '+esc(l.categoria)+' · '+(l.tipo==='Entrada'?'+ ':'− ')+brl(l.valor)+
+    ' · '+(l.status==='Pago'?(l.tipo==='Entrada'?'recebido ':'pago ')+dataBR(l.pagamento):'vence '+dataBR(l.vencimento));
+  var md=$('mdExcluir'), sim=$('mdSim'); md.style.display='flex';
+  sim.disabled=false; sim.textContent='Sim, excluir';
+  sim.onclick = function(){
+    sim.disabled=true; sim.textContent='Excluindo...';
+    call('excluirLancamento', S.cred, id).then(function(){ md.style.display='none'; toast('Lançamento excluído ✓'); recarregar(); })
+      .catch(function(err){ md.style.display='none'; toast('Erro: '+err.message,true); });
+  };
+}
+$('mdNao').onclick = function(){ $('mdExcluir').style.display='none'; };
+$('mdExcluir').addEventListener('click', function(e){ if(e.target===this && !$('mdSim').disabled) this.style.display='none'; });
+
 function carregarAPagar(){
   call('aPagar', S.cred).then(function(ls){
     var at=0, h7=0, h30=0, em7=addDias(S.hoje,7), em30=addDias(S.hoje,30);
@@ -277,10 +313,11 @@ function carregarAPagar(){
     $('apKpis').innerHTML = '<div class="kpi '+(at?'alerta':'')+'"><small>Atrasadas</small><b>'+brl(at)+'</b></div>'+
       '<div class="kpi"><small>Próximos 7 dias</small><b>'+brl(h7)+'</b></div>'+
       '<div class="kpi destaque" style="grid-column:span 2"><small>Total a pagar em 30 dias</small><b>'+brl(h30)+'</b></div>';
-    $('apLista').innerHTML = ls.length ? ls.map(function(l){return itemHTML(l,true);}).join('') : '<div class="vazio">Nenhuma conta em aberto 🎉</div>';
+    $('apLista').innerHTML = ls.length ? guardar(ls).map(function(l){return itemHTML(l,true);}).join('') : '<div class="vazio">Nenhuma conta em aberto 🎉</div>';
   }).catch(function(e){ toast(e.message,true); });
 }
 $('apLista').addEventListener('click', function(e){
+  var ex = e.target.closest('[data-excluir]'); if(ex){ pedirExclusao(ex.dataset.excluir, carregarAPagar); return; }
   var id = e.target.dataset && e.target.dataset.baixa; if(!id) return;
   e.target.disabled = true; e.target.textContent = '...';
   call('marcarPago', S.cred, id, S.hoje).then(function(){ toast('Baixa registrada ✓'); carregarAPagar(); }).catch(function(err){ toast(err.message,true); });
@@ -289,9 +326,12 @@ function carregarLista(){
   $('lsLista').innerHTML = '<div class="vazio">Carregando...</div>';
   call('listar', S.cred, $('lsMes').value).then(function(ls){
     var u = $('lsUnid').value; if(u) ls = ls.filter(function(l){return l.unidade===u;});
-    $('lsLista').innerHTML = ls.length ? ls.map(function(l){return itemHTML(l,false);}).join('') : '<div class="vazio">Nada lançado neste mês</div>';
+    $('lsLista').innerHTML = ls.length ? guardar(ls).map(function(l){return itemHTML(l,false);}).join('') : '<div class="vazio">Nada lançado neste mês</div>';
   }).catch(function(e){ toast(e.message,true); });
 }
+$('lsLista').addEventListener('click', function(e){
+  var ex = e.target.closest('[data-excluir]'); if(ex) pedirExclusao(ex.dataset.excluir, carregarLista);
+});
 $('lsMes').onchange = carregarLista; $('lsUnid').onchange = carregarLista;
 
 /* ---------- Painel ---------- */
